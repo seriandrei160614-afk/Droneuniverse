@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b5e20">
+<title>АгроДроны 3D — фермерская игра</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#87CEEB;
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    touch-action:none; user-select:none; -webkit-user-select:none; }
+  canvas { display:block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position:fixed; inset:0; pointer-events:none; display:none; z-index:5; }
+  .pill { background:rgba(255,255,255,.85); border-radius:20px; padding:6px 12px;
+    font-size:15px; font-weight:700; color:#2c3e50; box-shadow:0 2px 8px rgba(0,0,0,.2); }
+  #topLeft { position:fixed; top:calc(10px + env(safe-area-inset-top)); left:10px;
+    display:flex; flex-direction:column; gap:6px; }
+  #topRight { position:fixed; top:calc(10px + env(safe-area-inset-top)); right:10px; }
+  #pauseBtn { pointer-events:auto; width:44px; height:44px; border:none; border-radius:12px;
+    background:rgba(255,255,255,.85); font-size:20px; box-shadow:0 2px 8px rgba(0,0,0,.2); }
+  #bars { position:fixed; top:calc(12px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+    width:min(240px,38vw); display:flex; flex-direction:column; gap:6px; }
+  .bar { height:14px; background:rgba(0,0,0,.35); border-radius:8px; overflow:hidden;
+    border:2px solid rgba(255,255,255,.7); position:relative; }
+  .bar .fill { height:100%; width:100%; transition:width .15s linear; }
+  #battFill { background:linear-gradient(90deg,#e74c3c,#f1c40f,#2ecc71); }
+  #waterFill { background:linear-gradient(90deg,#2980b9,#3498db,#6fd6ff); }
+  .bar span { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-size:9px; font-weight:700; color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.6); }
+  #hint { position:fixed; top:calc(70px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+    max-width:86vw; text-align:center; background:rgba(0,0,0,.45); color:#fff;
+    padding:7px 14px; border-radius:14px; font-size:13px; line-height:1.35; }
+  #toast { position:fixed; top:32%; left:50%; transform:translate(-50%,-50%) scale(.8);
+    background:rgba(0,0,0,.65); color:#fff; padding:10px 20px; border-radius:16px;
+    font-size:18px; font-weight:800; opacity:0; transition:all .25s; pointer-events:none; z-index:9; }
+  #toast.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
+
+  /* ---------- Управление ---------- */
+  #joyZone { position:fixed; left:0; bottom:0; width:50%; height:75%;
+    pointer-events:auto; z-index:6; touch-action:none; }
+  #joyBase { position:fixed; width:130px; height:130px; border-radius:50%;
+    background:rgba(255,255,255,.18); border:2px solid rgba(255,255,255,.5);
+    display:none; z-index:7; pointer-events:none; }
+  #joyKnob { position:absolute; width:56px; height:56px; border-radius:50%;
+    background:rgba(255,255,255,.75); box-shadow:0 2px 10px rgba(0,0,0,.3);
+    left:37px; top:37px; }
+  #btns { position:fixed; right:14px; bottom:calc(14px + env(safe-area-inset-bottom));
+    display:grid; grid-template-columns:78px 64px; grid-template-rows:64px 64px 78px;
+    gap:10px; z-index:8; pointer-events:none; }
+  .btn { pointer-events:auto; border:none; border-radius:50%; font-size:26px; font-weight:800;
+    color:#fff; box-shadow:0 4px 12px rgba(0,0,0,.35); display:flex; flex-direction:column;
+    align-items:center; justify-content:center; touch-action:none; transition:transform .08s; }
+  .btn:active, .btn.on { transform:scale(.92); filter:brightness(1.2); }
+  .btn small { font-size:10px; font-weight:700; opacity:.9; }
+  #btnSpray { grid-column:1; grid-row:3; width:78px; height:78px; font-size:30px; background:#2980b9; }
+  #btnUp    { grid-column:2; grid-row:1; background:#27ae60; }
+  #btnDown  { grid-column:2; grid-row:2; background:#7f8c8d; }
+  #btnHand  { grid-column:1; grid-row:2; background:#e67e22; }
+
+  /* ---------- Меню ---------- */
+  #menu { position:fixed; inset:0; z-index:20; overflow-y:auto;
+    background:linear-gradient(160deg,#0b3d2e 0%,#145a32 55%,#1e8449 100%);
+    color:#fff; padding:20px 16px 40px; display:none; touch-action:pan-y; }
+  #menu h1 { font-size:28px; text-align:center; margin-bottom:2px; text-shadow:0 2px 6px rgba(0,0,0,.4); }
+  #menu .sub { text-align:center; opacity:.85; font-size:13px; margin-bottom:16px; }
+  #menuCoins { text-align:center; font-size:20px; font-weight:800; margin-bottom:14px; }
+  .card { background:rgba(255,255,255,.1); border:2px solid rgba(255,255,255,.15);
+    border-radius:16px; padding:12px; margin-bottom:12px; display:flex; gap:12px; align-items:center; }
+  .card.selected { border-color:#f1c40f; background:rgba(241,196,15,.12); }
+  .card.locked { opacity:.75; }
+  .dIcon { width:64px; height:64px; border-radius:14px; flex:none; display:flex; align-items:center;
+    justify-content:center; font-size:30px; box-shadow:inset 0 -8px 14px rgba(0,0,0,.25); }
+  .dInfo { flex:1; min-width:0; }
+  .dInfo h3 { font-size:17px; margin-bottom:2px; }
+  .dInfo .desc { font-size:11.5px; opacity:.8; margin-bottom:6px; line-height:1.3; }
+  .srow { display:flex; align-items:center; gap:6px; margin-bottom:3px; font-size:10.5px; }
+  .srow .lbl { width:64px; opacity:.75; flex:none; }
+  .srow .sb { flex:1; height:8px; background:rgba(0,0,0,.3); border-radius:4px; overflow:hidden; }
+  .srow .sf { height:100%; background:linear-gradient(90deg,#2ecc71,#f1c40f); border-radius:4px; }
+  .dbtn { flex:none; border:none; border-radius:12px; padding:10px 12px; font-weight:800;
+    font-size:13px; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.3); }
+  .dbtn.buy { background:#e67e22; }
+  .dbtn.sel { background:#27ae60; }
+  .dbtn.dis { background:#555; opacity:.6; }
+  #playBtn { display:block; width:100%; max-width:420px; margin:8px auto 0; padding:16px;
+    border:none; border-radius:16px; background:linear-gradient(180deg,#f1c40f,#e67e22);
+    color:#fff; font-size:20px; font-weight:900; box-shadow:0 5px 16px rgba(0,0,0,.4); }
+  #resetBtn { display:block; margin:16px auto 0; background:none; border:none; color:rgba(255,255,255,.5);
+    font-size:12px; text-decoration:underline; }
+  .howto { background:rgba(0,0,0,.25); border-radius:14px; padding:12px 14px; font-size:13px;
+    line-height:1.5; margin-bottom:16px; }
+  .howto b { color:#f1c40f; }
+  #loading { position:fixed; inset:0; z-index:30; display:flex; align-items:center; justify-content:center;
+    background:#145a32; color:#fff; font-size:20px; font-weight:800; }
+</style>
+</head>
+<body>
+
+<div id="loading">🚁 Загрузка фермы...</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div id="topLeft">
+    <div class="pill" id="coinsHud">🪙 0</div>
+    <div class="pill" id="statHud">🌾 0</div>
+  </div>
+  <div id="bars">
+    <div class="bar"><div class="fill" id="battFill"></div><span>БАТАРЕЯ</span></div>
+    <div class="bar"><div class="fill" id="waterFill"></div><span>ВОДА</span></div>
+  </div>
+  <div id="hint">Поливайте грядки кнопкой 💧</div>
+  <div id="topRight"><button id="pauseBtn">☰</button></div>
+</div>
+
+<!-- Управление -->
+<div id="joyZone"></div>
+<div id="joyBase"><div id="joyKnob"></div></div>
+<div id="btns">
+  <button class="btn" id="btnHand">✋<small>собрать</small></button>
+  <button class="btn" id="btnUp">▲</button>
+  <button class="btn" id="btnDown">▼</button>
+  <button class="btn" id="btnSpray">💧<small>полить</small></button>
+</div>
+
+<div id="toast"></div>
+
+<!-- Меню -->
+<div id="menu">
+  <h1>🚁 АгроДроны 3D</h1>
+  <div class="sub">Дроны-помощники для фермы: поливайте грядки и собирайте урожай</div>
+  <div id="menuCoins">🪙 0 монет · 🌾 собрано: 0</div>
+  <div class="howto">
+    <b>Как играть:</b><br>
+    • Левая половина экрана — джойстик полёта (появляется под пальцем)<br>
+    • ▲ / ▼ — набор и снижение высоты<br>
+    • 💧 (держать) — полив грядок под дроном<br>
+    • ✋ — собрать спелый урожай (снизьтесь над грядкой со светящимся кольцом)<br>
+    • Заправка водой — у <b>синей башни</b>, зарядка — на <b>жёлтой площадке</b><br>
+    • На ПК: WASD — полёт, Q/E — высота, Пробел — полив, F — сбор
+  </div>
+  <div id="menuList"></div>
+  <button id="playBtn">▶ ИГРАТЬ</button>
+  <button id="resetBtn">сбросить прогресс</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+(function(){
+if(typeof THREE==='undefined'){
+  document.getElementById('loading').textContent='Ошибка: нужен интернет для загрузки 3D-движка';
+  return;
+}
+
+// ================= УТИЛИТЫ =================
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+function lerpAngle(a,b,t){let d=b-a;while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;return a+d*t;}
+const rand=(a,b)=>a+Math.random()*(b-a);
+
+// ================= СОХРАНЕНИЕ =================
+const SAVE_KEY='agrodrones_save_v1';
+let state={coins:60,owned:['bee'],current:'bee',harvested:0};
+try{const s=localStorage.getItem(SAVE_KEY);if(s){const p=JSON.parse(s);if(p&&p.owned)state=Object.assign(state,p);}}catch(e){}
+function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(state));}catch(e){}}
+
+// ================= ДРОНЫ =================
+const DRONES=[
+ {id:'bee',     name:'Пчёлка',     price:0,   speed:9,  tank:55,  battery:75,  radius:3.6, rate:14, color:'#f7c948', size:0.75, desc:'Надёжный стартовый дрон для маленькой фермы'},
+ {id:'swift',   name:'Стриж',      price:250, speed:13, tank:60,  battery:85,  radius:3.8, rate:15, color:'#2ecc71', size:0.8,  desc:'Лёгкий и быстрый — за грядками не устоит'},
+ {id:'drop',    name:'Капля',      price:450, speed:10, tank:115, battery:85,  radius:4.2, rate:17, color:'#3498db', size:0.9,  desc:'Большой бак для воды — реже летает за заправкой'},
+ {id:'agro',    name:'Агро-Про',   price:800, speed:12, tank:95,  battery:105, radius:4.9, rate:20, color:'#9b59b6', size:0.95, desc:'Сбалансированная рабочая лошадка агронома'},
+ {id:'storm',   name:'Гроза',      price:1300,speed:16, tank:125, battery:95,  radius:5.3, rate:22, color:'#e74c3c', size:1.0,  desc:'Скорость и мощный душ в одном корпусе'},
+ {id:'farmerxl',name:'Фермер-XL',  price:2000,speed:12, tank:185, battery:125, radius:6.6, rate:26, color:'#16a085', size:1.15, desc:'Поливает пол-поля за один заход'},
+ {id:'light',   name:'Молния GT',  price:3200,speed:22, tank:110, battery:115, radius:5.0, rate:22, color:'#f39c12', size:0.95, desc:'Гоночный дрон с агронасадком — самый быстрый'},
+ {id:'king',    name:'Король Агро',price:5000,speed:17, tank:230, battery:160, radius:7.5, rate:30, color:'#d4ac0d', size:1.3,  desc:'Флагман: всё по максимуму. Мечта любого фермера'}
+];
+const MAXV={speed:22,tank:230,battery:160,radius:7.5};
+
+// ================= КУЛЬТУРЫ =================
+const CROPS=[
+ {name:'Пшеница', head:0xe8c766, pay:18, grow:0.8, emoji:'🌾'},
+ {name:'Томаты',  head:0xe74c3c, pay:30, grow:1.0, emoji:'🍅'},
+ {name:'Тыквы',   head:0xe67e22, pay:50, grow:1.3, emoji:'🎃'}
+];
+
+// ================= СЦЕНА =================
+let scene,camera,renderer;
+const droneRt={pos:new THREE.Vector3(0,4,25),vel:new THREE.Vector3(),yaw:Math.PI,battery:100,water:55};
+let droneMesh=null,rotors=[],sprayCone=null;
+let camYaw=Math.PI;
+
+function initScene(){
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x8ecae6);
+  scene.fog=new THREE.Fog(0x9fd8ef,90,320);
+  camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.1,600);
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.setSize(innerWidth,innerHeight);
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  document.body.insertBefore(renderer.domElement,document.getElementById('hud'));
+
+  scene.add(new THREE.HemisphereLight(0xbfe3ff,0x6b8f3e,0.9));
+  const sun=new THREE.DirectionalLight(0xfff2cc,0.9);
+  sun.position.set(40,60,30);
+  sun.castShadow=true;
+  sun.shadow.mapSize.set(1024,1024);
+  sun.shadow.camera.left=-70;sun.shadow.camera.right=70;
+  sun.shadow.camera.top=70;sun.shadow.camera.bottom=-70;
+  sun.shadow.camera.far=200;
+  scene.add(sun);
+
+  buildWorld();
+  buildParticles();
+  window.addEventListener('resize',function(){
+    camera.aspect=innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth,innerHeight);
+  });
+}
+
+// ---------- мир ----------
+const beds=[];
+const dryColor=new THREE.Color(0x9b7653),wetColor=new THREE.Color(0x5b4030);
+const zones=[{x:24,z:12,type:'water',r:6},{x:-24,z:12,type:'energy',r:6}];
+
+function mat(color){return new THREE.MeshLambertMaterial({color:color});}
+
+function buildWorld(){
+  // земля
+  const ground=new THREE.Mesh(new THREE.PlaneGeometry(400,400),mat(0x7cb342));
+  ground.rotation.x=-Math.PI/2;
+  ground.receiveShadow=true;
+  scene.add(ground);
+  // тропинки
+  const pathMat=mat(0xd7b98e);
+  const p1=new THREE.Mesh(new THREE.BoxGeometry(10,0.1,60),pathMat);
+  p1.position.set(0,0.05,-5);p1.receiveShadow=true;scene.add(p1);
+  const p2=new THREE.Mesh(new THREE.BoxGeometry(60,0.1,6),pathMat);
+  p2.position.set(0,0.05,6);p2.receiveShadow=true;scene.add(p2);
+
+  // дом
+  const house=new THREE.Group();
+  const walls=new THREE.Mesh(new THREE.BoxGeometry(9,4.5,7),mat(0xfaf3e0));
+  walls.position.y=2.25;walls.castShadow=true;house.add(walls);
+  const roof=new THREE.Mesh(new THREE.ConeGeometry(7.2,3.4,4),mat(0xb03a2e));
+  roof.position.y=6.1;roof.rotation.y=Math.PI/4;roof.castShadow=true;house.add(roof);
+  const door=new THREE.Mesh(new THREE.BoxGeometry(1.4,2.4,0.2),mat(0x6d4c41));
+  door.position.set(0,1.2,3.55);house.add(door);
+  const win=new THREE.Mesh(new THREE.BoxGeometry(1.6,1.4,0.15),mat(0x2980b9));
+  win.position.set(-2.6,2.4,3.55);house.add(win);
+  house.position.set(0,0,18);
+  scene.add(house);
+
+  // водонапорная башня
+  const tower=new THREE.Group();
+  const tank=new THREE.Mesh(new THREE.CylinderGeometry(2.6,2.6,3.2,16),mat(0x3498db));
+  tank.position.y=7;tank.castShadow=true;tower.add(tank);
+  const cap=new THREE.Mesh(new THREE.ConeGeometry(2.8,1.4,16),mat(0x2c3e50));
+  cap.position.y=9.3;tower.add(cap);
+  const legMat=mat(0x7f8c8d);
+  for(let i=0;i<4;i++){
+    const leg=new THREE.Mesh(new THREE.BoxGeometry(0.35,5.5,0.35),legMat);
+    leg.position.set(Math.cos(i*Math.PI/2+Math.PI/4)*1.8,2.75,Math.sin(i*Math.PI/2+Math.PI/4)*1.8);
+    tower.add(leg);
+  }
+  tower.position.set(24,0,12);
+  scene.add(tower);
+
+  // зарядная площадка
+  const pad=new THREE.Mesh(new THREE.CylinderGeometry(3.6,3.6,0.25,24),mat(0x34495e));
+  pad.position.set(-24,0.12,12);pad.receiveShadow=true;scene.add(pad);
+  const padRing=new THREE.Mesh(new THREE.TorusGeometry(3.0,0.18,8,32),new THREE.MeshBasicMaterial({color:0xf1c40f}));
+  padRing.rotation.x=Math.PI/2;padRing.position.set(-24,0.28,12);scene.add(padRing);
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.15,4,8),legMat);
+  pole.position.set(-27.5,2,12);scene.add(pole);
+  const lamp=new THREE.Mesh(new THREE.SphereGeometry(0.45,10,8),new THREE.MeshBasicMaterial({color:0x2ecc71}));
+  lamp.position.set(-27.5,4.1,12);scene.add(lamp);
+
+  // грядки
+  for(let r=0;r<3;r++)for(let c=0;c<4;c++){
+    makeBed(-18+c*12,-6-r*11);
+  }
+
+  // забор вокруг поля
+  const fenceMat=mat(0x8d6e63);
+  for(let x=-30;x<=30;x+=6){
+    const f1=new THREE.Mesh(new THREE.BoxGeometry(0.3,1.2,0.3),fenceMat);
+    f1.position.set(x,0.6,-38);scene.add(f1);
+    const f2=f1.clone();f2.position.set(x,0.6,26);scene.add(f2);
+  }
+  for(let z=-38;z<=26;z+=6){
+    const f3=new THREE.Mesh(new THREE.BoxGeometry(0.3,1.2,0.3),fenceMat);
+    f3.position.set(-30,0.6,z);scene.add(f3);
+    const f4=f3.clone();f4.position.set(30,0.6,z);scene.add(f4);
+  }
+
+  // деревья
+  for(let i=0;i<14;i++){
+    const t=new THREE.Group();
+    const trunk=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.55,3,8),mat(0x6d4c41));
+    trunk.position.y=1.5;trunk.castShadow=true;t.add(trunk);
+    const leaf=new THREE.Mesh(new THREE.SphereGeometry(rand(1.8,2.6),10,8),mat(0x2e7d32));
+    leaf.position.y=4;leaf.castShadow=true;t.add(leaf);
+    let x,z;
+    do{x=rand(-65,65);z=rand(-60,50);}while(Math.abs(x)<34&&z<30&&z>-42);
+    t.position.set(x,0,z);
+    t.scale.setScalar(rand(0.8,1.4));
+    scene.add(t);
+  }
+
+  // стога сена
+  for(let i=0;i<6;i++){
+    const hay=new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.2,1.4,10),mat(0xd4ac0d));
+    hay.position.set(rand(-40,40),0.7,rand(32,55));
+    hay.castShadow=true;scene.add(hay);
+  }
+
+  // облака
+  for(let i=0;i<6;i++){
+    const cl=new THREE.Group();
+    for(let j=0;j<3;j++){
+      const s=new THREE.Mesh(new THREE.SphereGeometry(rand(4,7),8,6),new THREE.MeshLambertMaterial({color:0xffffff}));
+      s.position.set(j*6-6,rand(-1,1),rand(-2,2));
+      cl.add(s);
+    }
+    cl.position.set(rand(-100,100),rand(45,65),rand(-100,100));
+    cl.userData.v=rand(0.5,1.5);
+    scene.add(cl);
+    clouds.push(cl);
+  }
+}
+const clouds=[];
+
+// ---------- грядки ----------
+function makeBed(x,z){
+  const g=new THREE.Group();
+  const soilMat=mat(0x8a6a4a);
+  const soil=new THREE.Mesh(new THREE.BoxGeometry(6.5,0.5,4.2),soilMat);
+  soil.position.y=0.25;soil.castShadow=true;soil.receiveShadow=true;
+  g.add(soil);
+  const plants=[];
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+    const pl=new THREE.Group();
+    const stem=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.1,1,6),mat(0x2e7d32));
+    stem.position.y=0.5;pl.add(stem);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(0.3,8,6),mat(0xe8c766));
+    head.position.y=1.05;pl.add(head);
+    pl.position.set(-2+j*2,0.5,-1.1+i*1.1);
+    pl.scale.setScalar(0.4);
+    g.add(pl);
+    plants.push({group:pl,head:head});
+  }
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(3.4,0.16,8,32),new THREE.MeshBasicMaterial({color:0xf1c40f,transparent:true,opacity:0.85}));
+  ring.rotation.x=Math.PI/2;ring.position.y=0.8;ring.visible=false;
+  g.add(ring);
+  g.position.set(x,0,z);
+  scene.add(g);
+  const bed={x:x,z:z,mesh:g,soilMat:soilMat,plants:plants,ring:ring,
+    moisture:rand(40,90),growth:rand(0,60),ripe:false,active:true,timer:0,
+    cropIdx:Math.floor(Math.random()*CROPS.length)};
+  applyCrop(bed);
+  beds.push(bed);
+}
+function applyCrop(bed){
+  const c=CROPS[bed.cropIdx];
+  bed.crop=c;
+  bed.plants.forEach(function(p){p.head.material.color.setHex(c.head);});
+}
+function resetBed(bed){
+  bed.active=true;
+  bed.growth=0;
+  bed.moisture=30;
+  bed.ripe=false;
+  bed.cropIdx=Math.floor(Math.random()*CROPS.length);
+  applyCrop(bed);
+  bed.ring.visible=false;
+  bed.plants.forEach(function(p){p.group.visible=true;p.group.scale.setScalar(0.25);});
+}
+
+// ---------- частицы воды ----------
+const P_N=140;
+let pGeo,pPts,pPos,pVel,pLife;
+function buildParticles(){
+  pGeo=new THREE.BufferGeometry();
+  pPos=new Float32Array(P_N*3);
+  pVel=new Float32Array(P_N*3);
+  pLife=new Float32Array(P_N);
+  for(let i=0;i<P_N;i++){pPos[i*3+1]=-999;}
+  pGeo.setAttribute('position',new THREE.BufferAttribute(pPos,3));
+  const m=new THREE.PointsMaterial({color:0x6fd6ff,size:0.32,transparent:true,opacity:0.85,depthWrite:false});
+  pPts=new THREE.Points(pGeo,m);
+  pPts.frustumCulled=false;
+  scene.add(pPts);
+}
+function spawnDrop(x,y,z){
+  for(let i=0;i<P_N;i++){
+    if(pLife[i]<=0){
+      pPos[i*3]=x+rand(-0.4,0.4);
+      pPos[i*3+1]=y;
+      pPos[i*3+2]=z+rand(-0.4,0.4);
+      pVel[i*3]=rand(-2.2,2.2);
+      pVel[i*3+1]=rand(-5.5,-3.5);
+      pVel[i*3+2]=rand(-2.2,2.2);
+      pLife[i]=rand(0.5,1.0);
+      return;
+    }
+  }
+}
+function updateParticles(dt){
+  for(let i=0;i<P_N;i++){
+    if(pLife[i]>0){
+      pLife[i]-=dt;
+      pVel[i*3+1]-=3.5*dt;
+      pPos[i*3]+=pVel[i*3]*dt;
+      pPos[i*3+1]+=pVel[i*3+1]*dt;
+      pPos[i*3+2]+=pVel[i*3+2]*dt;
+      if(pPos[i*3+1]<0.1||pLife[i]<=0){pLife[i]=0;pPos[i*3+1]=-999;}
+    }
+  }
+  pGeo.attributes.position.needsUpdate=true;
+}
+
+// ---------- сборка дрона ----------
+function buildDrone(cfg){
+  if(droneMesh){scene.remove(droneMesh);droneMesh=null;rotors=[];sprayCone=null;}
+  const s=cfg.size;
+  const g=new THREE.Group();
+  g.rotation.order='YXZ';
+  const bodyMat=new THREE.MeshLambertMaterial({color:new THREE.Color(cfg.color)});
+  const darkMat=mat(0x2c3e50);
+  const body=new THREE.Mesh(new THREE.BoxGeometry(1.4*s,0.45*s,1.9*s),bodyMat);
+  body.castShadow=true;g.add(body);
+  const top=new THREE.Mesh(new THREE.BoxGeometry(0.8*s,0.32*s,1.0*s),darkMat);
+  top.position.set(0,0.36*s,-0.2*s);g.add(top);
+  const cam=new THREE.Mesh(new THREE.SphereGeometry(0.22*s,10,8),mat(0x111111));
+  cam.position.set(0,-0.12*s,-0.95*s);g.add(cam);
+  // бак для воды
+  const tankV=new THREE.Mesh(new THREE.CylinderGeometry(0.42*s,0.42*s,0.5*s,10),mat(0x5dade2));
+  tankV.position.set(0,0.55*s,0.25*s);g.add(tankV);
+  // сопло распылителя
+  const noz=new THREE.Mesh(new THREE.ConeGeometry(0.2*s,0.4*s,8),darkMat);
+  noz.rotation.x=Math.PI;noz.position.set(0,-0.42*s,0);g.add(noz);
+  // конус распыления
+  sprayCone=new THREE.Mesh(new THREE.ConeGeometry(2.2,4.5,16,1,true),
+    new THREE.MeshBasicMaterial({color:0x9fdcff,transparent:true,opacity:0.28,side:THREE.DoubleSide,depthWrite:false}));
+  sprayCone.rotation.x=Math.PI;
+  sprayCone.position.set(0,-2.4*s,0);
+  sprayCone.visible=false;
+  g.add(sprayCone);
+  // лучи и винты
+  const armGeo=new THREE.BoxGeometry(1.5*s,0.1*s,0.18*s);
+  const skidGeo=new THREE.BoxGeometry(0.1*s,0.1*s,1.8*s);
+  for(let i=0;i<4;i++){
+    const ax=i<2?-1:1, az=i%2===0?-1:1;
+    const arm=new THREE.Mesh(armGeo,darkMat);
+    arm.position.set(ax*1.1*s,0.12*s,az*1.1*s);
+    arm.rotation.y=az>0?Math.PI/4:-Math.PI/4;
+    g.add(arm);
+    const rotor=new THREE.Mesh(new THREE.CylinderGeometry(0.85*s,0.85*s,0.04*s,12),
+      new THREE.MeshLambertMaterial({color:0x555555,transparent:true,opacity:0.4}));
+    rotor.position.set(ax*1.9*s,0.26*s,az*1.9*s);
+    g.add(rotor);
+    rotors.push(rotor);
+  }
+  for(let k=0;k<2;k++){
+    const skid=new THREE.Mesh(skidGeo,darkMat);
+    skid.position.set(k===0?-0.5*s:0.5*s,-0.55*s,0);
+    g.add(skid);
+  }
+  droneMesh=g;
+  scene.add(g);
+}
+
+// ================= УПРАВЛЕНИЕ =================
+const input={jx:0,jy:0,jxTouch:0,jyTouch:0,up:false,down:false,spray:false,hand:false};
+const keys={};
+addEventListener('keydown',function(e){keys[e.code]=true;if(e.code==='Space')e.preventDefault();});
+addEventListener('keyup',function(e){keys[e.code]=false;});
+
+// джойстик
+const joyZone=document.getElementById('joyZone');
+const joyBase=document.getElementById('joyBase');
+const joyKnob=document.getElementById('joyKnob');
+let joyId=null,joyCx=0,joyCy=0;
+joyZone.addEventListener('pointerdown',function(e){
+  if(joyId!==null)return;
+  joyId=e.pointerId;
+  joyCx=e.clientX;joyCy=e.clientY;
+  joyBase.style.left=(joyCx-65)+'px';
+  joyBase.style.top=(joyCy-65)+'px';
+  joyBase.style.display='block';
+  try{joyZone.setPointerCapture(e.pointerId);}catch(err){}
+});
+joyZone.addEventListener('pointermove',function(e){
+  if(e.pointerId!==joyId)return;
+  let dx=e.clientX-joyCx,dy=e.clientY-joyCy;
+  const d=Math.hypot(dx,dy),max=48;
+  if(d>max){dx=dx/d*max;dy=dy/d*max;}
+  joyKnob.style.left=(37+dx)+'px';
+  joyKnob.style.top=(37+dy)+'px';
+  input.jxTouch=dx/max;
+  input.jyTouch=dy/max;
+});
+function joyEnd(e){
+  if(e.pointerId!==joyId)return;
+  joyId=null;input.jxTouch=0;input.jyTouch=0;
+  joyBase.style.display='none';
+  joyKnob.style.left='37px';joyKnob.style.top='37px';
+}
+joyZone.addEventListener('pointerup',joyEnd);
+joyZone.addEventListener('pointercancel',joyEnd);
+
+// кнопки
+function holdBtn(id,on,off){
+  const el=document.getElementById(id);
+  el.addEventListener('pointerdown',function(e){e.preventDefault();el.classList.add('on');on();});
+  const end=function(){el.classList.remove('on');off();};
+  el.addEventListener('pointerup',end);
+  el.addEventListener('pointercancel',end);
+  el.addEventListener('pointerleave',end);
+}
+holdBtn('btnUp',function(){input.up=true;},function(){input.up=false;});
+holdBtn('btnDown',function(){input.down=true;},function(){input.down=false;});
+holdBtn('btnSpray',function(){input.spray=true;},function(){input.spray=false;});
+holdBtn('btnHand',function(){input.hand=true;setTimeout(function(){input.hand=false;},80);},function(){input.hand=false;});
+
+// ================= ЗВУК =================
+let audioCtx=null;
+function beep(freq,dur,vol,type){
+  try{
+    if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type=type||'sine';o.frequency.value=freq;
+    g.gain.value=vol||0.12;
+    o.connect(g);g.connect(audioCtx.destination);
+    o.start();
+    g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+dur);
+    o.stop(audioCtx.currentTime+dur);
+  }catch(e){}
+}
+
+// ================= ИГРОВАЯ ЛОГИКА =================
+let playing=false;
+let lowBattBeep=0;
+
+function currentCfg(){return DRONES.find(function(d){return d.id===state.current;})||DRONES[0];}
+
+function startGame(){
+  const cfg=currentCfg();
+  buildDrone(cfg);
+  droneRt.pos.set(0,4,25);
+  droneRt.vel.set(0,0,0);
+  droneRt.yaw=Math.PI;
+  camYaw=Math.PI;
+  droneRt.battery=cfg.battery;
+  droneRt.water=cfg.tank;
+  playing=true;
+  document.getElementById('menu').style.display='none';
+  document.getElementById('hud').style.display='block';
+  beep(523,0.1,0.1);
+  setTimeout(function(){beep(784,0.15,0.1);},110);
+}
+
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;
+  t.classList.add('show');
+  clearTimeout(t._tm);
+  t._tm=setTimeout(function(){t.classList.remove('show');},1600);
+}
+
+function harvestBed(b){
+  const pay=b.crop.pay;
+  state.coins+=pay;
+  state.harvested++;
+  save();
+  toast('+'+pay+' монет  '+b.crop.emoji);
+  beep(880,0.12,0.14);
+  setTimeout(function(){beep(1175,0.15,0.12);},90);
+  b.active=false;
+  b.timer=2.5;
+  b.ring.visible=false;
+  b.plants.forEach(function(p){p.group.visible=false;});
+}
+
+function nearestRipe(){
+  const cfg=currentCfg();
+  for(let i=0;i<beds.length;i++){
+    const b=beds[i];
+    if(b.ripe&&Math.hypot(b.x-droneRt.pos.x,b.z-droneRt.pos.z)<cfg.radius+3)return b;
+  }
+  return null;
+}
+
+// ================= ИГРОВОЙ ЦИКЛ =================
+const clock=new THREE.Clock();
+const _v=new THREE.Vector3();
+const _v2=new THREE.Vector3();
+
+function update(dt,t){
+  const cfg=currentCfg();
+
+  // --- ввод ---
+  input.jx=clamp(input.jxTouch+((keys['KeyD']||keys['ArrowRight'])?1:0)-((keys['KeyA']||keys['ArrowLeft'])?1:0),-1,1);
+  input.jy=clamp(input.jyTouch+((keys['KeyS']||keys['ArrowDown'])?1:0)-((keys['KeyW']||keys['ArrowUp'])?1:0),-1,1);
+  const up=input.up||keys['KeyE'],down=input.down||keys['KeyQ'];
+  const spray=input.spray||keys['Space'];
+
+  // --- физика ---
+  const battK=droneRt.battery>0?1:0.3;
+  const fx=-Math.sin(droneRt.yaw),fz=-Math.cos(droneRt.yaw);
+  const rx=Math.cos(droneRt.yaw),rz=-Math.sin(droneRt.yaw);
+  const tx=((-input.jy*fx)+(input.jx*rx))*cfg.speed*battK;
+  const tz=((-input.jy*fz)+(input.jx*rz))*cfg.speed*battK;
+  const ty=up?6:(down?-4.5:0);
+  const k=1-Math.exp(-6*dt);
+  droneRt.vel.x+=(tx-droneRt.vel.x)*k;
+  droneRt.vel.z+=(tz-droneRt.vel.z)*k;
+  droneRt.vel.y+=(ty-droneRt.vel.y)*k;
+  if(droneRt.battery<=0&&droneRt.vel.y>-1.5)droneRt.vel.y=-1.5;
+
+  droneRt.pos.x+=droneRt.vel.x*dt;
+  droneRt.pos.y+=droneRt.vel.y*dt;
+  droneRt.pos.z+=droneRt.vel.z*dt;
+  droneRt.pos.x=clamp(droneRt.pos.x,-68,68);
+  droneRt.pos.z=clamp(droneRt.pos.z,-68,68);
+  droneRt.pos.y=clamp(droneRt.pos.y,1.2,40);
+
+  // поворот и наклон
+  const hs=Math.hypot(droneRt.vel.x,droneRt.vel.z);
+  if(hs>0.6){
+    const want=Math.atan2(-droneRt.vel.x,-droneRt.vel.z);
+    droneRt.yaw=lerpAngle(droneRt.yaw,want,1-Math.exp(-8*dt));
+  }
+  if(droneMesh){
+    droneMesh.position.copy(droneRt.pos);
+    droneMesh.rotation.y=droneRt.yaw;
+    const fSp=droneRt.vel.x*fx+droneRt.vel.z*fz;
+    const sSp=droneRt.vel.x*rx+droneRt.vel.z*rz;
+    droneMesh.rotation.x=clamp(-fSp*0.025,-0.35,0.35);
+    droneMesh.rotation.z=clamp(-sSp*0.025,-0.35,0.35);
+    const spin=26+hs*6+(spray&&droneRt.water>0?14:0);
+    for(let i=0;i<rotors.length;i++)rotors[i].rotation.y+=spin*dt;
+  }
+
+  // --- батарея и вода ---
+  let drain=0.15+hs*0.03;
+  if(spray&&droneRt.water>0)drain+=0.9;
+  if(up||down)drain+=0.4;
+  droneRt.battery=clamp(droneRt.battery-drain*dt,0,cfg.battery);
+
+  let atWater=false,atEnergy=false;
+  for(let i=0;i<zones.length;i++){
+    const zn=zones[i];
+    if(Math.hypot(zn.x-droneRt.pos.x,zn.z-droneRt.pos.z)<zn.r&&droneRt.pos.y<5){
+      if(zn.type==='water')atWater=true;else atEnergy=true;
+    }
+  }
+  if(atWater)droneRt.water=clamp(droneRt.water+34*dt,0,cfg.tank);
+  if(atEnergy)droneRt.battery=clamp(droneRt.battery+16*dt,0,cfg.battery);
+
+  // --- полив ---
+  let spraying=false;
+  if(spray&&droneRt.water>0&&droneRt.pos.y<16&&playing){
+    spraying=true;
+    droneRt.water=Math.max(0,droneRt.water-9*dt);
+    for(let i=0;i<beds.length;i++){
+      const b=beds[i];
+      if(!b.active)continue;
+      const d=Math.hypot(b.x-droneRt.pos.x,b.z-droneRt.pos.z);
+      if(d<cfg.radius+2.5){
+        b.moisture=clamp(b.moisture+cfg.rate*dt,0,100);
+        if(Math.random()<dt*8)spawnDrop(b.x+rand(-3,3),droneRt.pos.y-0.6,b.z+rand(-2,2));
+      }
+    }
+    if(Math.random()<dt*20)spawnDrop(droneRt.pos.x+rand(-1,1),droneRt.pos.y-0.8,droneRt.pos.z+rand(-1,1));
+  }
+  if(sprayCone)sprayCone.visible=spraying;
+
+  // --- сбор урожая ---
+  if(input.hand&&playing){
+    const b=nearestRipe();
+    if(b)harvestBed(b);
+    else if(droneRt.pos.y<8)toast('Спелого урожая рядом нет 🤷');
+    input.hand=false;keys['KeyF']=false;
+  }
+
+  // --- грядки ---
+  for(let i=0;i<beds.length;i++){
+    const b=beds[i];
+    if(!b.active){
+      b.timer-=dt;
+      if(b.timer<=0)resetBed(b);
+      continue;
+    }
+    b.moisture=clamp(b.moisture-1.4*dt,0,100);
+    if(!b.ripe&&b.moisture>25){
+      b.growth=clamp(b.growth+2.1*(b.moisture/100)/b.crop.grow*dt,0,100);
+      if(b.growth>=100)b.ripe=true;
+    }
+    const gs=0.25+0.75*(b.growth/100);
+    for(let j=0;j<b.plants.length;j++)b.plants[j].group.scale.setScalar(gs);
+    b.soilMat.color.copy(dryColor).lerp(wetColor,b.moisture/100);
+    b.ring.visible=b.ripe;
+    if(b.ripe)b.ring.scale.setScalar(1+0.08*Math.sin(t*4));
+  }
+
+  // --- частицы и облака ---
+  updateParticles(dt);
+  for(let i=0;i<clouds.length;i++){
+    const c=clouds[i];
+    c.position.x+=c.userData.v*dt;
+    if(c.position.x>120)c.position.x=-120;
+  }
+
+  // --- камера ---
+  camYaw=lerpAngle(camYaw,droneRt.yaw,1-Math.exp(-2.5*dt));
+  const cd=13+cfg.size*3;
+  _v.set(droneRt.pos.x+Math.sin(camYaw)*cd,droneRt.pos.y+6.5,droneRt.pos.z+Math.cos(camYaw)*cd);
+  camera.position.lerp(_v,1-Math.exp(-5*dt));
+  camera.lookAt(droneRt.pos.x,droneRt.pos.y+1,droneRt.pos.z);
+
+  // --- HUD ---
+  document.getElementById('coinsHud').textContent='🪙 '+state.coins;
+  document.getElementById('statHud').textContent='🌾 '+state.harvested;
+  document.getElementById('battFill').style.width=(droneRt.battery/cfg.battery*100)+'%';
+  document.getElementById('waterFill').style.width=(droneRt.water/cfg.tank*100)+'%';
+
+  let hint='Поливайте грядки кнопкой 💧';
+  if(droneRt.battery<15)hint='⚠️ Батарея почти пуста! Летите на жёлтую зарядную площадку';
+  else if(droneRt.water<12)hint='💧 Вода на исходе! Летите к синей водонапорной башне';
+  else if(atEnergy)hint='⚡ Зарядка аккумулятора...';
+  else if(atWater)hint='🚰 Заправка водой...';
+  else if(nearestRipe())hint='Есть спелый урожай! Снизьтесь и нажмите ✋';
+  document.getElementById('hint').textContent=hint;
+
+  if(droneRt.battery<15&&t-lowBattBeep>2){lowBattBeep=t;beep(330,0.2,0.1,'square');}
+}
+
+function loop(){
+  requestAnimationFrame(loop);
+  const dt=Math.min(clock.getDelta(),0.05);
+  const t=clock.elapsedTime;
+  if(playing){
+    update(dt,t);
+  }else{
+    // обзорная камера в меню
+    const r=40;
+    camera.position.set(Math.sin(t*0.08)*r,18,25+Math.cos(t*0.08)*r);
+    camera.lookAt(0,2,-8);
+    updateParticles(dt);
+  }
+  renderer.render(scene,camera);
+}
+
+// ================= МЕНЮ =================
+function openMenu(){
+  playing=false;
+  document.getElementById('hud').style.display='none';
+  renderMenu();
+  document.getElementById('menu').style.display='block';
+}
+function renderMenu(){
+  document.getElementById('menuCoins').textContent='🪙 '+state.coins+' монет · 🌾 собрано урожаев: '+state.harvested;
+  const list=document.getElementById('menuList');
+  list.innerHTML='';
+  DRONES.forEach(function(cfg){
+    const owned=state.owned.indexOf(cfg.id)!==-1;
+    const sel=state.current===cfg.id;
+    const card=document.createElement('div');
+    card.className='card'+(sel?' selected':'')+(owned?'':' locked');
+    function bar(v,max){return '<div class="sb"><div class="sf" style="width:'+Math.round(v/max*100)+'%"></div></div>';}
+    let btnHtml;
+    if(sel)btnHtml='<button class="dbtn sel">ВЫБРАН ✓</button>';
+    else if(owned)btnHtml='<button class="dbtn sel" data-act="sel">ВЫБРАТЬ</button>';
+    else if(state.coins>=cfg.price)btnHtml='<button class="dbtn buy" data-act="buy">КУПИТЬ '+cfg.price+' 🪙</button>';
+    else btnHtml='<button class="dbtn dis">🔒 '+cfg.price+' 🪙</button>';
+    card.innerHTML=
+      '<div class="dIcon" style="background:'+cfg.color+'">🚁</div>'+
+      '<div class="dInfo"><h3>'+cfg.name+'</h3><div class="desc">'+cfg.desc+'</div>'+
+      '<div class="srow"><span class="lbl">Скорость</span>'+bar(cfg.speed,MAXV.speed)+'</div>'+
+      '<div class="srow"><span class="lbl">Бак воды</span>'+bar(cfg.tank,MAXV.tank)+'</div>'+
+      '<div class="srow"><span class="lbl">Батарея</span>'+bar(cfg.battery,MAXV.battery)+'</div>'+
+      '<div class="srow"><span class="lbl">Радиус</span>'+bar(cfg.radius,MAXV.radius)+'</div></div>'+
+      btnHtml;
+    const btn=card.querySelector('button[data-act]');
+    if(btn)btn.addEventListener('pointerdown',function(e){
+      e.stopPropagation();
+      if(btn.dataset.act==='buy'&&state.coins>=cfg.price){
+        state.coins-=cfg.price;
+        state.owned.push(cfg.id);
+        state.current=cfg.id;
+        save();
+        beep(660,0.1,0.12);setTimeout(function(){beep(990,0.15,0.12);},100);
+        toast(cfg.name+' — ваш новый дрон! 🎉');
+        renderMenu();
+      }else if(btn.dataset.act==='sel'){
+        state.current=cfg.id;
+        save();
+        renderMenu();
+      }
+    });
+    list.appendChild(card);
+  });
+}
+
+document.getElementById('playBtn').addEventListener('pointerdown',function(e){e.stopPropagation();startGame();});
+document.getElementById('pauseBtn').addEventListener('pointerdown',function(e){e.stopPropagation();openMenu();});
+document.getElementById('resetBtn').addEventListener('pointerdown',function(e){
+  e.stopPropagation();
+  state={coins:60,owned:['bee'],current:'bee',harvested:0};
+  save();
+  renderMenu();
+  toast('Прогресс сброшен');
+});
+document.addEventListener('contextmenu',function(e){e.preventDefault();});
+
+// ================= СТАРТ =================
+initScene();
+document.getElementById('loading').style.display='none';
+openMenu();
+loop();
+})();
+</script>
+</body>
+</html>
